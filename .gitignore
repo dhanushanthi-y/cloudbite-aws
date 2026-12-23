@@ -1,24 +1,5 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.venv/
-venv/
-env/
-
-# Environment variables (never commit local overrides)
 .env
-
-# Runtime / Local demo state (keep seed template if desired)
-instance/*.tmp
-instance/*.bak
-
-# Logs & OS
-*.log
-.DS_Store
-Thumbs.db
-
-# IDE
-.vscode/
-.idea/
+__pycache__/
+venv/
+.venv/
+instance/
