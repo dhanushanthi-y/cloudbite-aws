@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}Byte&amp;Bite — Handcrafted Meals, Delivered in Real Time{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div class="container hero-grid">
+    <div>
+      <p class="hero-eyebrow">Cloud-native food delivery · Indiranagar &amp; Bengaluru</p>
+      <h1 class="hero-title">Fresh from the hearth to your table, in perfect sync.</h1>
+      <p class="hero-subtitle">
+        Order from curated neighborhood kitchens while our live Flask &amp; AWS platform coordinates kitchen prep, EV rider dispatch, and real-time order updates seamlessly.
+      </p>
+
+      <form class="hero-search" action="/restaurants" method="get" id="hero-search-form">
+        <input type="text" name="q" id="hero-search-input" placeholder="Search pizza, biryani, ramen, dosa..." aria-label="Search restaurants or cuisines" />
+        <button type="submit" class="btn btn-primary">Find Food</button>
+      </form>
+
+      <div class="hero-stats">
+        <div class="hero-stat">
+          <strong>{{ stats.restaurants }}</strong>
+          <span>Curated Kitchens</span>
+        </div>
+        <div class="hero-stat">
+          <strong>{{ stats.avg_delivery_mins }} min</strong>
+          <span>Avg. Arrival</span>
+        </div>
+        <div class="hero-stat">
+          <strong>{{ stats.avg_rating }} ★</strong>
+          <span>Diner Rating</span>
+        </div>
+        <div class="hero-stat">
+          <strong>{{ stats.orders }}</strong>
+          <span>Tracked Orders</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-media">
+      <div class="hero-photo-frame">
+        <img src="{{ url_for('static', filename='images/hero_feast.jpg') }}" alt="Artisan pizza, saffron biryani, garlic naan, and ramen spread" />
+      </div>
+      <div class="hero-floating-card">
+        <div class="hero-floating-icon" aria-hidden="true">✓</div>
+        <div>
+          <strong>Live Kitchen-to-Rider Sync</strong>
+          <small>Automated notifications on every status jump</small>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <div class="section-kicker">Featured Kitchens</div>
+        <h2 class="section-title">Neighborhood favorites, open now</h2>
+        <p class="section-desc">Small-batch menus updated live by each kitchen team through the Byte&amp;Bite Kitchen Portal.</p>
+      </div>
+      <a href="/restaurants" class="btn btn-outline">View All Kitchens →</a>
+    </div>
+
+    <div class="rest-grid">
+      {% for rest in restaurants %}
+        <a href="/restaurant/{{ rest.restaurant_id }}" class="rest-card" id="home-rest-{{ rest.restaurant_id }}">
+          <div class="rest-card-media">
+            <img src="{{ rest.image_url }}" alt="{{ rest.name }} — {{ rest.cuisine }}" loading="lazy" />
+            <div class="rest-card-overlay">
+              <span class="rest-time-tag">{{ rest.delivery_time_mins }} mins</span>
+              {% if rest.is_open %}
+                <span class="badge badge-herb">Open</span>
+              {% else %}
+                <span class="badge badge-crimson">Paused</span>
+              {% endif %}
+            </div>
+          </div>
+          <div class="rest-card-body">
+            <div class="rest-card-top">
+              <h3 class="rest-card-title">{{ rest.name }}</h3>
+              <span class="rating-pill">★ {{ rest.rating }}</span>
+            </div>
+            <div class="rest-card-cuisine">{{ rest.cuisine }}</div>
+            <p class="rest-card-tagline">{{ rest.tagline }}</p>
+            <div class="rest-card-meta">
+              <span>Delivery ₹{{ rest.delivery_fee|int }}</span>
+              <span>Min ₹{{ rest.min_order|int }}</span>
+              <span>{{ rest.review_count }} reviews</span>
+            </div>
+          </div>
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <div class="section-kicker">Quick Order</div>
+        <h2 class="section-title">Signature dishes people reorder weekly</h2>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <span class="badge badge-brand">Use FIRSTBITE · 20% Off</span>
+        <span class="badge badge-herb">Use CLOUDFAST · Free Delivery</span>
+      </div>
+    </div>
+
+    <div class="highlights-grid">
+      {% for item in highlights %}
+        <article class="dish-highlight">
+          <div class="dish-highlight-img">
+            <img src="{{ item.image_url }}" alt="{{ item.name }}" loading="lazy" />
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+              <span class="diet-mark {% if not item.is_veg %}non-veg{% endif %}"></span>
+              <span style="font-size:0.78rem;font-weight:600;color:var(--ink-muted);">{{ item.restaurant_name }}</span>
+            </div>
+            <h3 style="font-size:1.02rem;margin-bottom:4px;">{{ item.name }}</h3>
+            <p style="font-size:0.83rem;color:var(--ink-secondary);margin:0;">{{ item.description[:88] }}{% if item.description|length > 88 %}…{% endif %}</p>
+          </div>
+          <div class="dish-highlight-footer">
+            <div>
+              <strong style="font-size:1.05rem;">₹{{ item.price|int }}</strong>
+              <span style="display:block;font-size:0.74rem;color:var(--ink-muted);">{{ item.delivery_time_mins }} mins</span>
+            </div>
+            <button type="button" class="btn btn-dark btn-sm" onclick="ByteBite.addToCart('{{ item.restaurant_id }}', '{{ item.item_id }}', 1)">+ Add</button>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="workflow-band">
+  <div class="container">
+    <div class="section-header" style="margin-bottom:10px;">
+      <div>
+        <div class="section-kicker" style="color:#F49374;">Platform Architecture</div>
+        <h2 class="section-title" style="color:#fff;">Built for peak-hour scale &amp; role coordination</h2>
+        <p class="section-desc" style="color:rgba(250,247,242,0.72);">
+          Every click flows through a single auditable Flask backend designed for EC2 IAM instance profiles, DynamoDB tables, and SNS event fan-out.
+        </p>
+      </div>
+      <a href="/auth" class="btn btn-primary">Explore Role Portals →</a>
+    </div>
+
+    <div class="workflow-grid">
+      <div class="workflow-step">
+        <span class="workflow-num">01 / STOREFRONT</span>
+        <h3>Instant Ordering</h3>
+        <p>Persistent bags, promo engine, veg/cuisine filtering, and atomic checkout validation.</p>
+        <span class="aws-tag">DynamoDB · Carts &amp; Orders</span>
+      </div>
+      <div class="workflow-step">
+        <span class="workflow-num">02 / KITCHEN</span>
+        <h3>Live Prep Control</h3>
+        <p>Kitchens accept orders, toggle dish availability, update menus, and flag pickups ready.</p>
+        <span class="aws-tag">IAM RBAC · MenuItems</span>
+      </div>
+      <div class="workflow-step">
+        <span class="workflow-num">03 / DISPATCH</span>
+        <h3>Rider Coordination</h3>
+        <p>Nearby EV riders receive dispatch events, claim ready orders, and track earnings live.</p>
+        <span class="aws-tag">Amazon SNS · Fan-Out</span>
+      </div>
+      <div class="workflow-step">
+        <span class="workflow-num">04 / OPERATIONS</span>
+        <h3>Zero Hardcoded Keys</h3>
+        <p>Boto3 authenticates strictly via EC2 IAM instance profiles with least-privilege policies.</p>
+        <span class="aws-tag">EC2 · IAM Instance Profile</span>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

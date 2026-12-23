@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}Rider Dispatch — Byte&amp;Bite{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
+    <div>
+      <div class="section-kicker">EV Fleet Dispatch</div>
+      <h1>Delivery Rider Portal</h1>
+      <p>Claim ready pickups, notify diners via SNS, and track completed delivery earnings.</p>
+    </div>
+    <button type="button" class="btn btn-herb btn-sm" id="rider-avail-btn" onclick="toggleAvailability()">Status: ONLINE</button>
+  </div>
+</section>
+
+<div class="container" style="padding:30px 0 64px;">
+  <div class="kpi-grid">
+    <div class="kpi-card"><div class="kpi-label">Available Pickups</div><div class="kpi-value" id="r-kpi-avail">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Active Deliveries</div><div class="kpi-value" id="r-kpi-active">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Completed</div><div class="kpi-value" id="r-kpi-done">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Total Earnings</div><div class="kpi-value" id="r-kpi-earn">₹0</div><div class="kpi-sub">₹50/drop + 100% tips</div></div>
+  </div>
+
+  <div class="two-col">
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Ready for Pickup</h2>
+        <button type="button" class="btn btn-outline btn-sm" onclick="loadRider()">Refresh</button>
+      </div>
+      <div id="rider-available-list"></div>
+    </div>
+
+    <div class="stack-md">
+      <div class="panel">
+        <h2 class="panel-title" style="margin-bottom:14px;">My Active Deliveries</h2>
+        <div id="rider-active-list"></div>
+      </div>
+
+      <div class="panel">
+        <h2 class="panel-title" style="margin-bottom:14px;">Recent Completed Drops</h2>
+        <div id="rider-done-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let isAvailable = true;
+
+async function loadRider() {
+  try {
+    const data = await ByteBite.api("/api/rider/dashboard");
+    isAvailable = data.is_available;
+    const btn = document.getElementById("rider-avail-btn");
+    btn.className = `btn btn-sm ${isAvailable ? "btn-herb" : "btn-outline"}`;
+    btn.textContent = isAvailable ? "Status: ONLINE (Receiving Alerts)" : "Status: OFFLINE";
+
+    document.getElementById("r-kpi-avail").textContent = data.metrics.available_count;
+    document.getElementById("r-kpi-active").textContent = data.metrics.active_count;
+    document.getElementById("r-kpi-done").textContent = data.metrics.completed_count;
+    document.getElementById("r-kpi-earn").textContent = ByteBite.money(data.metrics.earnings);
+
+    const availEl = document.getElementById("rider-available-list");
+    availEl.innerHTML = data.available_orders.length
+      ? data.available_orders
+          .map(
+            (o) => `
+          <div class="order-ticket">
+            <div class="order-ticket-head">
+              <div>
+                <strong>${ByteBite.escapeHtml(o.restaurant_name)}</strong>
+                <div class="font-mono" style="font-size:0.76rem;color:var(--ink-muted);">#${ByteBite.escapeHtml(o.order_id)}</div>
+              </div>
+              <span class="badge badge-herb">Est. Payout ₹${50 + Number(o.tip || 0)}</span>
+            </div>
+            <p style="font-size:0.86rem;color:var(--ink-secondary);margin:0 0 12px;">Drop to: ${ByteBite.escapeHtml(o.delivery_address)}</p>
+            <button type="button" class="btn btn-primary btn-sm" onclick="claimOrder('${o.order_id}')">Claim &amp; Start Delivery</button>
+          </div>`
+          )
+          .join("")
+      : `<div class="empty-state" style="padding:28px 10px;"><p>No orders waiting at dispatch right now.</p></div>`;
+
+    const actEl = document.getElementById("rider-active-list");
+    actEl.innerHTML = data.active_orders.length
+      ? data.active_orders
+          .map(
+            (o) => `
+          <div class="order-ticket">
+            <div class="order-ticket-head">
+              <div>
+                <strong>${ByteBite.escapeHtml(o.restaurant_name)} → ${ByteBite.escapeHtml(o.customer_name)}</strong>
+                <div class="font-mono" style="font-size:0.76rem;color:var(--ink-muted);">#${ByteBite.escapeHtml(o.order_id)} · ${ByteBite.escapeHtml(o.customer_phone || "")}</div>
+              </div>
+              ${ByteBite.statusBadge(o.status)}
+            </div>
+            <p style="font-size:0.85rem;color:var(--ink-secondary);margin:0 0 10px;">${ByteBite.escapeHtml(o.delivery_address)}</p>
+            <div class="order-ticket-actions">
+              <button type="button" class="btn btn-herb btn-sm" onclick="markDelivered('${o.order_id}')">Mark Delivered</button>
+              <a href="/track/${o.order_id}" class="btn btn-outline btn-sm">Tracker</a>
+            </div>
+          </div>`
+          )
+          .join("")
+      : `<p style="font-size:0.88rem;color:var(--ink-muted);margin:0;">Claim a pickup on the left to start a delivery.</p>`;
+
+    const doneEl = document.getElementById("rider-done-list");
+    doneEl.innerHTML = data.completed_orders.length
+      ? data.completed_orders
+          .map(
+            (o) => `
+          <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border-hairline);font-size:0.86rem;">
+            <div>
+              <strong>${ByteBite.escapeHtml(o.restaurant_name)}</strong>
+              <div class="font-mono" style="font-size:0.74rem;color:var(--ink-muted);">#${ByteBite.escapeHtml(o.order_id)}</div>
+            </div>
+            <strong style="color:var(--herb);">+${ByteBite.money(50 + Number(o.tip || 0))}</strong>
+          </div>`
+          )
+          .join("")
+      : `<p style="font-size:0.86rem;color:var(--ink-muted);margin:0;">No completed drops yet.</p>`;
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+async function claimOrder(orderId) {
+  try {
+    await ByteBite.api(`/api/orders/${orderId}/claim`, { method: "POST" });
+    ByteBite.toast(`Picked up #${orderId}! Customer notified.`, "success");
+    loadRider();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+async function markDelivered(orderId) {
+  try {
+    await ByteBite.api(`/api/orders/${orderId}/status`, {
+      method: "PATCH",
+      body: { status: "DELIVERED" },
+    });
+    ByteBite.toast(`Order #${orderId} marked Delivered!`, "success");
+    loadRider();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+async function toggleAvailability() {
+  try {
+    const res = await ByteBite.api("/api/rider/availability", {
+      method: "PATCH",
+      body: { is_available: !isAvailable },
+    });
+    ByteBite.toast(res.message, "success");
+    loadRider();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+loadRider();
+setInterval(loadRider, 7000);
+</script>
+{% endblock %}

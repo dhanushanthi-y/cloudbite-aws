@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block title %}Track Order #{{ order.order_id }} — Byte&amp;Bite{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container" style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;">
+    <div>
+      <a href="/orders" style="font-size:0.84rem;color:var(--ink-muted);font-weight:600;">← Back to Orders</a>
+      <h1 style="margin-top:4px;">Order #{{ order.order_id }}</h1>
+      <p>From <strong>{{ order.restaurant_name }}</strong> · Auto-syncing live every 5 seconds</p>
+    </div>
+    <div id="track-status-badge"></div>
+  </div>
+</section>
+
+<div class="container" style="padding:36px 0 64px;">
+  <div class="panel" style="margin-bottom:24px;">
+    <div id="track-cancelled-banner" class="alert alert-warn" style="display:none;">
+      This order was cancelled. Any simulated charge has been released.
+    </div>
+    <div class="status-stepper" id="status-stepper"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:12px;border-top:1px solid var(--border-hairline);">
+      <div id="track-rider-info" style="font-size:0.9rem;color:var(--ink-secondary);"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="fetchOrder()">Refresh Now</button>
+        <button type="button" class="btn btn-danger btn-sm" id="btn-cancel-order" style="display:none;" onclick="cancelOrder()">Cancel Order</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="stack-md">
+      <div class="panel">
+        <h2 class="panel-title" style="margin-bottom:18px;">Live Event Timeline</h2>
+        <div class="timeline-list" id="track-timeline"></div>
+      </div>
+
+      <div class="panel" id="review-panel" style="display:none;">
+        <h2 class="panel-title" style="margin-bottom:10px;">Rate Your Experience</h2>
+        <div id="review-existing" style="display:none;"></div>
+        <form id="review-form" class="stack-sm">
+          <div style="display:flex;gap:8px;">
+            {% for s in [1,2,3,4,5] %}
+              <button type="button" class="chip-btn star-btn" data-star="{{ s }}">{{ s }} ★</button>
+            {% endfor %}
+          </div>
+          <textarea id="review-text" class="textarea" placeholder="Share a note about food quality or delivery speed..."></textarea>
+          <button type="submit" class="btn btn-primary btn-sm">Submit Review</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="stack-md">
+      <div class="panel">
+        <h2 class="panel-title" style="margin-bottom:14px;">Receipt &amp; Items</h2>
+        <div id="track-receipt"></div>
+      </div>
+
+      <div class="panel">
+        <h2 class="panel-title" style="margin-bottom:12px;">Order Notifications ({{ 'SNS' if runtime_mode == 'aws' else 'Simulated SNS' }})</h2>
+        <div id="track-notifs"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ORDER_ID = {{ order.order_id|tojson }};
+const STEP_ORDER = [
+  { key: "PLACED", label: "Placed" },
+  { key: "ACCEPTED", label: "Accepted" },
+  { key: "PREPARING", label: "Preparing" },
+  { key: "READY_FOR_PICKUP", label: "Ready" },
+  { key: "OUT_FOR_DELIVERY", label: "On the Way" },
+  { key: "DELIVERED", label: "Delivered" },
+];
+let currentOrder = null;
+let chosenRating = 5;
+
+function renderOrder(data) {
+  const o = data.order;
+  currentOrder = o;
+  document.getElementById("track-status-badge").innerHTML = ByteBite.statusBadge(o.status);
+
+  const isCancelled = o.status === "CANCELLED";
+  document.getElementById("track-cancelled-banner").style.display = isCancelled ? "block" : "none";
+
+  const activeIdx = STEP_ORDER.findIndex((s) => s.key === o.status);
+  document.getElementById("status-stepper").innerHTML = STEP_ORDER.map((step, idx) => {
+    let cls = "";
+    if (!isCancelled) {
+      if (idx < activeIdx || o.status === "DELIVERED") cls = "done";
+      else if (idx === activeIdx) cls = "active";
+    }
+    return `
+      <div class="step-node ${cls}">
+        <div class="step-circle">${cls === "done" ? "✓" : idx + 1}</div>
+        <div class="step-label">${step.label}</div>
+      </div>`;
+  }).join("");
+
+  document.getElementById("track-rider-info").innerHTML = o.rider_name
+    ? `Assigned EV Rider: <strong>${ByteBite.escapeHtml(o.rider_name)}</strong> · Heading to ${ByteBite.escapeHtml(o.delivery_address)}`
+    : `Delivery Address: ${ByteBite.escapeHtml(o.delivery_address)}`;
+
+  const cancelBtn = document.getElementById("btn-cancel-order");
+  cancelBtn.style.display = ["PLACED", "ACCEPTED"].includes(o.status) ? "inline-flex" : "none";
+
+  document.getElementById("track-timeline").innerHTML = [...(o.timeline || [])]
+    .reverse()
+    .map(
+      (ev) => `
+      <div class="timeline-item">
+        <strong>${ByteBite.escapeHtml(ev.status.replaceAll("_", " "))}</strong>
+        <p>${ByteBite.escapeHtml(ev.message)}</p>
+        <small>${ByteBite.escapeHtml(ev.actor)} (${ByteBite.escapeHtml(ev.role)}) · ${ByteBite.formatDateTime(ev.timestamp)}</small>
+      </div>`
+    )
+    .join("");
+
+  document.getElementById("track-receipt").innerHTML = `
+    ${o.items
+      .map(
+        (i) => `
+      <div class="cart-summary-row" style="color:var(--ink-primary);">
+        <span>${i.qty} × ${ByteBite.escapeHtml(i.name)}</span>
+        <strong>${ByteBite.money(i.qty * i.price)}</strong>
+      </div>`
+      )
+      .join("")}
+    <div style="border-top:1px solid var(--border-hairline);margin-top:10px;padding-top:10px;">
+      <div class="cart-summary-row"><span>Subtotal</span><span>${ByteBite.money(o.subtotal)}</span></div>
+      <div class="cart-summary-row"><span>Delivery Fee</span><span>${ByteBite.money(o.delivery_fee)}</span></div>
+      ${o.discount > 0 ? `<div class="cart-summary-row" style="color:var(--herb);"><span>Promo (${ByteBite.escapeHtml(o.promo_code)})</span><span>−${ByteBite.money(o.discount)}</span></div>` : ""}
+      <div class="cart-summary-row"><span>GST (5%)</span><span>${ByteBite.money(o.tax)}</span></div>
+      <div class="cart-summary-row"><span>Rider Tip</span><span>${ByteBite.money(o.tip)}</span></div>
+      <div class="cart-summary-row total"><span>Total (${ByteBite.escapeHtml(o.payment_method)})</span><span>${ByteBite.money(o.total)}</span></div>
+    </div>`;
+
+  const notifs = data.notifications || [];
+  document.getElementById("track-notifs").innerHTML = notifs.length
+    ? notifs
+        .map(
+          (n) => `
+        <div class="notif-card" style="margin-bottom:10px;">
+          <div class="notif-card-top">
+            <span class="badge ${n.channel === "SNS" ? "badge-herb" : "badge-saffron"}">${ByteBite.escapeHtml(n.channel)}</span>
+            <span class="badge badge-neutral">${ByteBite.escapeHtml(n.event_type)}</span>
+          </div>
+          <strong>${ByteBite.escapeHtml(n.subject)}</strong>
+          <p>${ByteBite.escapeHtml(n.message)}</p>
+          <small>${ByteBite.formatDateTime(n.created_at)}</small>
+        </div>`
+        )
+        .join("")
+    : `<p style="font-size:0.86rem;color:var(--ink-muted);">Notification events for this order will appear here.</p>`;
+
+  const reviewPanel = document.getElementById("review-panel");
+  if (o.status === "DELIVERED") {
+    reviewPanel.style.display = "block";
+    if (o.rating) {
+      document.getElementById("review-form").style.display = "none";
+      const ex = document.getElementById("review-existing");
+      ex.style.display = "block";
+      ex.innerHTML = `<div class="alert alert-ok" style="margin-bottom:0;"><strong>Rated ${o.rating} / 5 ★</strong><div style="margin-top:4px;">${ByteBite.escapeHtml(o.review || "Thank you for your feedback!")}</div></div>`;
+    } else {
+      document.getElementById("review-form").style.display = "block";
+      document.getElementById("review-existing").style.display = "none";
+    }
+  } else {
+    reviewPanel.style.display = "none";
+  }
+}
+
+async function fetchOrder() {
+  try {
+    const data = await ByteBite.api(`/api/orders/${ORDER_ID}`);
+    renderOrder(data);
+  } catch (err) {
+    console.warn("Poll failed:", err.message);
+  }
+}
+
+async function cancelOrder() {
+  if (!window.confirm("Cancel this order?")) return;
+  try {
+    await ByteBite.api(`/api/orders/${ORDER_ID}/cancel`, {
+      method: "POST",
+      body: { reason: "Cancelled by customer from live tracking page" },
+    });
+    ByteBite.toast("Order cancelled.");
+    fetchOrder();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+document.querySelectorAll(".star-btn").forEach((b) => {
+  b.addEventListener("click", () => {
+    chosenRating = Number(b.dataset.star);
+    document.querySelectorAll(".star-btn").forEach((x) => {
+      x.classList.toggle("active", Number(x.dataset.star) <= chosenRating);
+    });
+  });
+});
+document.querySelectorAll(".star-btn").forEach((x) => x.classList.add("active"));
+
+document.getElementById("review-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await ByteBite.api(`/api/orders/${ORDER_ID}/review`, {
+      method: "POST",
+      body: {
+        rating: chosenRating,
+        review: document.getElementById("review-text").value.trim(),
+      },
+    });
+    ByteBite.toast("Thank you for rating your order!", "success");
+    fetchOrder();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+});
+
+fetchOrder();
+setInterval(fetchOrder, 5000);
+</script>
+{% endblock %}

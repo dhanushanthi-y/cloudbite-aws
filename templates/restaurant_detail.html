@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}{{ restaurant.name }} — Menu &amp; Delivery | Byte&amp;Bite{% endblock %}
+
+{% block content %}
+<section class="rest-banner">
+  <div class="container rest-banner-grid">
+    <div class="rest-banner-img">
+      <img src="{{ restaurant.image_url }}" alt="{{ restaurant.name }}" />
+    </div>
+    <div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+        <a href="/restaurants" style="font-size:0.84rem;color:var(--ink-muted);font-weight:600;">← All Restaurants</a>
+        {% if restaurant.is_open %}
+          <span class="badge badge-herb">Accepting Orders</span>
+        {% else %}
+          <span class="badge badge-crimson">Kitchen Paused</span>
+        {% endif %}
+        <span class="badge badge-neutral">{{ restaurant.cuisine }}</span>
+      </div>
+      <h1 class="font-display" style="font-size:clamp(2rem,3.4vw,2.75rem);margin-bottom:8px;">{{ restaurant.name }}</h1>
+      <p style="color:var(--ink-secondary);margin:0 0 16px;max-width:60ch;">{{ restaurant.description or restaurant.tagline }}</p>
+      <div style="display:flex;gap:22px;flex-wrap:wrap;font-size:0.9rem;color:var(--ink-secondary);padding-top:14px;border-top:1px solid var(--border-hairline);">
+        <span><strong style="color:var(--herb);">★ {{ restaurant.rating }}</strong> ({{ restaurant.review_count }} reviews)</span>
+        <span><strong>{{ restaurant.delivery_time_mins }} mins</strong> est. delivery</span>
+        <span><strong>₹{{ restaurant.delivery_fee|int }}</strong> delivery fee</span>
+        <span><strong>Min ₹{{ restaurant.min_order|int }}</strong></span>
+        <span>{{ restaurant.address }}</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="container menu-layout">
+  <div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;flex-wrap:wrap;gap:12px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="chip-btn active" data-diet-filter="all">All Dishes ({{ total_items }})</button>
+        <button type="button" class="chip-btn" data-diet-filter="veg">Pure Veg</button>
+        <button type="button" class="chip-btn" data-diet-filter="bestseller">Bestsellers</button>
+      </div>
+      <input type="search" id="menu-search" class="input" placeholder="Search dishes..." style="max-width:240px;" />
+    </div>
+
+    {% for cat_name, items in categories.items() %}
+      <section class="menu-cat-block" data-category-block>
+        <h2 class="menu-cat-title">{{ cat_name }}</h2>
+        {% for item in items %}
+          <article class="menu-item-card {% if not item.is_available %}is-sold-out{% endif %}"
+                   data-item-card
+                   data-veg="{{ '1' if item.is_veg else '0' }}"
+                   data-bestseller="{{ '1' if item.is_bestseller else '0' }}"
+                   data-name="{{ item.name|lower }}">
+            <div class="menu-item-info">
+              <div class="menu-item-head">
+                <span class="diet-mark {% if not item.is_veg %}non-veg{% endif %}" title="{{ 'Vegetarian' if item.is_veg else 'Non-Vegetarian' }}"></span>
+                <span class="menu-item-name">{{ item.name }}</span>
+                {% if item.is_bestseller %}<span class="badge badge-brand">Bestseller</span>{% endif %}
+                {% if not item.is_available %}<span class="badge badge-crimson">Sold Out</span>{% endif %}
+              </div>
+              <p class="menu-item-desc">{{ item.description }}</p>
+              <div class="menu-item-meta">
+                <span class="menu-item-price">₹{{ item.price|int }}</span>
+                <span>Prep {{ item.prep_time_mins }}m</span>
+                {% if item.calories %}<span>{{ item.calories }} kcal</span>{% endif %}
+              </div>
+            </div>
+            <div class="menu-item-cta" id="item-cta-{{ item.item_id }}" data-item-id="{{ item.item_id }}" data-available="{{ '1' if item.is_available and restaurant.is_open else '0' }}">
+              {% if item.is_available and restaurant.is_open %}
+                <button type="button" class="btn btn-outline btn-sm" style="border-color:var(--brand);color:var(--brand);min-width:86px;" onclick="ByteBite.addToCart('{{ restaurant.restaurant_id }}', '{{ item.item_id }}', 1)">+ Add</button>
+              {% else %}
+                <button type="button" class="btn btn-outline btn-sm" disabled>Unavailable</button>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+      </section>
+    {% endfor %}
+  </div>
+
+  <aside class="cart-sidebar" id="inline-cart-sidebar" aria-label="Order summary">
+    <div class="panel-header" style="margin-bottom:12px;">
+      <h2 class="panel-title">Your Order</h2>
+      <span class="badge badge-neutral" id="inline-cart-count">0 items</span>
+    </div>
+    <div id="inline-cart-body">
+      <p style="font-size:0.9rem;color:var(--ink-muted);">Add dishes from {{ restaurant.name }} to build your order.</p>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const restId = "{{ restaurant.restaurant_id }}";
+  const restOpen = {{ 'true' if restaurant.is_open else 'false' }};
+
+  function syncMenuButtons(cart) {
+    const qtyMap = {};
+    if (cart && cart.restaurant_id === restId && cart.items) {
+      cart.items.forEach((i) => (qtyMap[i.item_id] = i.qty));
+    }
+    document.querySelectorAll("[data-item-id]").forEach((el) => {
+      if (el.dataset.available !== "1") return;
+      const itemId = el.dataset.itemId;
+      const q = qtyMap[itemId] || 0;
+      if (q > 0) {
+        el.innerHTML = `
+          <div class="qty-control">
+            <button type="button" onclick="ByteBite.updateCartQty('${itemId}', ${q - 1})">−</button>
+            <span>${q}</span>
+            <button type="button" onclick="ByteBite.updateCartQty('${itemId}', ${q + 1})">+</button>
+          </div>`;
+      } else {
+        el.innerHTML = `<button type="button" class="btn btn-outline btn-sm" style="border-color:var(--brand);color:var(--brand);min-width:86px;" onclick="ByteBite.addToCart('${restId}', '${itemId}', 1)">+ Add</button>`;
+      }
+    });
+
+    const countBadge = document.getElementById("inline-cart-count");
+    const body = document.getElementById("inline-cart-body");
+    if (!body || !countBadge) return;
+    countBadge.textContent = `${cart.item_count || 0} item${cart.item_count === 1 ? "" : "s"}`;
+
+    if (!cart.items || cart.items.length === 0) {
+      body.innerHTML = `<p style="font-size:0.9rem;color:var(--ink-muted);margin:14px 0;">${restOpen ? "Tap <strong>+ Add</strong> on any dish to begin your order." : "This kitchen is temporarily paused."}</p>`;
+      return;
+    }
+
+    body.innerHTML = `
+      <div style="font-size:0.8rem;color:var(--brand);font-weight:600;margin-bottom:8px;">From ${ByteBite.escapeHtml(cart.restaurant_name || "")}</div>
+      ${cart.items
+        .map(
+          (i) => `
+        <div class="cart-item-row" style="padding:9px 0;">
+          <div style="flex:1;font-size:0.86rem;">
+            <strong>${ByteBite.escapeHtml(i.name)}</strong>
+            <div style="color:var(--ink-muted);font-size:0.78rem;">${i.qty} × ${ByteBite.money(i.price)}</div>
+          </div>
+          <strong style="font-size:0.86rem;">${ByteBite.money(i.qty * i.price)}</strong>
+        </div>`
+        )
+        .join("")}
+      <div style="margin-top:12px;">
+        <div class="cart-summary-row"><span>Subtotal</span><span>${ByteBite.money(cart.subtotal)}</span></div>
+        <div class="cart-summary-row"><span>Delivery</span><span>${ByteBite.money(cart.delivery_fee)}</span></div>
+        <div class="cart-summary-row"><span>GST (5%)</span><span>${ByteBite.money(cart.tax)}</span></div>
+        <div class="cart-summary-row total"><span>Total</span><span>${ByteBite.money(cart.total)}</span></div>
+      </div>
+      <a href="/checkout" class="btn btn-primary btn-block" style="margin-top:14px;">Checkout · ${ByteBite.money(cart.total)}</a>
+    `;
+  }
+
+  document.addEventListener("bytebite:cart-updated", (e) => syncMenuButtons(e.detail));
+
+  // Client-side menu search & dietary filters
+  let activeFilter = "all";
+  function applyFilters() {
+    const q = (document.getElementById("menu-search").value || "").trim().toLowerCase();
+    document.querySelectorAll("[data-category-block]").forEach((block) => {
+      let visibleCount = 0;
+      block.querySelectorAll("[data-item-card]").forEach((card) => {
+        const matchesQ = !q || card.dataset.name.includes(q);
+        const matchesDiet =
+          activeFilter === "all" ||
+          (activeFilter === "veg" && card.dataset.veg === "1") ||
+          (activeFilter === "bestseller" && card.dataset.bestseller === "1");
+        const show = matchesQ && matchesDiet;
+        card.style.display = show ? "flex" : "none";
+        if (show) visibleCount++;
+      });
+      block.style.display = visibleCount > 0 ? "block" : "none";
+    });
+  }
+
+  document.querySelectorAll("[data-diet-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-diet-filter]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeFilter = btn.dataset.dietFilter;
+      applyFilters();
+    });
+  });
+  document.getElementById("menu-search").addEventListener("input", applyFilters);
+})();
+</script>
+{% endblock %}

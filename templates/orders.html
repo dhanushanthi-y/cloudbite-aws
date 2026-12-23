@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}My Orders — Byte&amp;Bite{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <h1>Orders &amp; History</h1>
+    <p>Track active deliveries live or reorder past favorites in one click.</p>
+  </div>
+</section>
+
+<div class="container" style="padding:36px 0 64px;">
+  {% if orders %}
+    <div class="stack-md">
+      {% for o in orders %}
+        <article class="panel" style="padding:20px 24px;">
+          <div class="order-ticket-head">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px;">
+                <h2 class="font-display" style="font-size:1.25rem;">{{ o.restaurant_name }}</h2>
+                <span class="badge {% if o.status == 'DELIVERED' %}badge-herb{% elif o.status == 'CANCELLED' %}badge-crimson{% elif o.status == 'READY_FOR_PICKUP' %}badge-dark{% else %}badge-saffron{% endif %}">
+                  {{ o.status.replace('_', ' ').title() }}
+                </span>
+              </div>
+              <div class="font-mono" style="font-size:0.78rem;color:var(--ink-muted);">
+                Order #{{ o.order_id }} · {{ o.created_at[:16].replace('T', ' ') }} UTC
+              </div>
+            </div>
+            <div style="text-align:right;">
+              <strong style="font-size:1.15rem;">₹{{ '%.2f'|format(o.total) }}</strong>
+              <div style="font-size:0.78rem;color:var(--ink-muted);">{{ o['items']|length }} dish{% if o['items']|length != 1 %}es{% endif %}</div>
+            </div>
+          </div>
+
+          <ul class="order-ticket-items">
+            {% for i in o['items'] %}
+              <li>
+                <span>{{ i.qty }} × {{ i.name }}</span>
+                <span>₹{{ '%.2f'|format(i.qty * i.price) }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <span style="font-size:0.84rem;color:var(--ink-secondary);">
+              {% if o.rider_name %}Rider: <strong>{{ o.rider_name }}</strong>{% else %}Delivering to: {{ o.delivery_address[:58] }}{% if o.delivery_address|length > 58 %}…{% endif %}{% endif %}
+            </span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="/track/{{ o.order_id }}" class="btn btn-dark btn-sm">Track Live →</a>
+              {% if current_user.role == 'customer' %}
+                <button type="button" class="btn btn-outline btn-sm" onclick="reorder('{{ o.order_id }}')">Reorder</button>
+              {% endif %}
+            </div>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="panel empty-state">
+      <h3>No orders yet</h3>
+      <p>Your upcoming and past deliveries will appear right here.</p>
+      <a href="/restaurants" class="btn btn-primary" style="margin-top:12px;">Browse Kitchens</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function reorder(orderId) {
+  try {
+    const res = await ByteBite.api(`/api/orders/${orderId}/reorder`, { method: "POST" });
+    ByteBite.toast(res.message, "success");
+    setTimeout(() => (window.location.href = res.redirect || "/checkout"), 350);
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+</script>
+{% endblock %}

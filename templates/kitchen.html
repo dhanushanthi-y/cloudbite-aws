@@ -1,0 +1,346 @@
+{% extends "base.html" %}
+{% block title %}Kitchen Portal — {{ restaurant.name if restaurant else 'Byte&Bite' }}{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
+    <div>
+      <div class="section-kicker">Restaurant Kitchen Portal</div>
+      <h1>{{ restaurant.name if restaurant else 'Kitchen Console' }}</h1>
+      <p>Manage incoming order tickets, live kitchen status updates, and full menu CRUD.</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      {% if all_restaurants|length > 1 %}
+        <select class="select" style="width:auto;" onchange="location.href='/kitchen?restaurant_id='+this.value">
+          {% for r in all_restaurants %}
+            <option value="{{ r.restaurant_id }}" {% if restaurant and r.restaurant_id == restaurant.restaurant_id %}selected{% endif %}>{{ r.name }}</option>
+          {% endfor %}
+        </select>
+      {% endif %}
+      {% if restaurant %}
+        <button type="button" class="btn {% if restaurant.is_open %}btn-herb{% else %}btn-danger{% endif %} btn-sm" id="btn-toggle-open" onclick="toggleRestaurantOpen()">
+          {{ 'Kitchen OPEN (Click to Pause)' if restaurant.is_open else 'Kitchen PAUSED (Click to Open)' }}
+        </button>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<div class="container" style="padding:30px 0 64px;">
+  <div class="kpi-grid" id="kitchen-kpis">
+    <div class="kpi-card"><div class="kpi-label">New Orders</div><div class="kpi-value" id="kpi-placed">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Preparing</div><div class="kpi-value" id="kpi-prep">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Ready for Pickup</div><div class="kpi-value" id="kpi-ready">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Menu Dishes</div><div class="kpi-value" id="kpi-menu">0</div></div>
+  </div>
+
+  <div class="tabs">
+    <button type="button" class="tab-btn active" onclick="switchKitchenTab('orders', this)">Order Queue</button>
+    <button type="button" class="tab-btn" onclick="switchKitchenTab('menu', this)">Menu Management (CRUD)</button>
+  </div>
+
+  <div id="kitchen-orders-pane">
+    <div id="kitchen-orders-list"></div>
+  </div>
+
+  <div id="kitchen-menu-pane" style="display:none;">
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Live Menu Catalog</h2>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openMenuModal()">+ Add New Dish</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Dish</th>
+              <th>Category</th>
+              <th>Price</th>
+              <th>Prep</th>
+              <th>Availability</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="kitchen-menu-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Menu Item CRUD Modal -->
+<div class="modal-backdrop" id="menu-modal-backdrop" onclick="closeMenuModal()"></div>
+<div class="modal-dialog" id="menu-modal" role="dialog" aria-modal="true" aria-labelledby="menu-modal-title">
+  <div class="panel-header" style="margin-bottom:16px;">
+    <h2 class="panel-title" id="menu-modal-title">Add Menu Dish</h2>
+    <button type="button" class="icon-btn" onclick="closeMenuModal()">✕</button>
+  </div>
+  <form id="menu-item-form" class="stack-sm">
+    <input type="hidden" id="mi-id" />
+    <div class="field">
+      <label for="mi-name">Dish Name</label>
+      <input id="mi-name" class="input" required placeholder="e.g., Smoked Burrata Margherita" />
+    </div>
+    <div class="form-row">
+      <div class="field">
+        <label for="mi-category">Category</label>
+        <input id="mi-category" class="input" required placeholder="Wood-Fired Pizzas" />
+      </div>
+      <div class="field">
+        <label for="mi-price">Price (₹)</label>
+        <input id="mi-price" type="number" step="0.01" min="1" class="input" required />
+      </div>
+    </div>
+    <div class="field">
+      <label for="mi-desc">Description</label>
+      <textarea id="mi-desc" class="textarea" placeholder="Key ingredients and preparation notes..."></textarea>
+    </div>
+    <div class="form-row">
+      <div class="field">
+        <label for="mi-prep">Prep Time (mins)</label>
+        <input id="mi-prep" type="number" min="1" class="input" value="15" />
+      </div>
+      <div class="field">
+        <label for="mi-cal">Calories (kcal)</label>
+        <input id="mi-cal" type="number" min="0" class="input" value="480" />
+      </div>
+    </div>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;padding:6px 0;">
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.88rem;font-weight:600;cursor:pointer;">
+        <input id="mi-veg" type="checkbox" checked /> Vegetarian
+      </label>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.88rem;font-weight:600;cursor:pointer;">
+        <input id="mi-best" type="checkbox" /> Bestseller Tag
+      </label>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.88rem;font-weight:600;cursor:pointer;">
+        <input id="mi-avail" type="checkbox" checked /> Available Now
+      </label>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px;">
+      <button type="button" class="btn btn-outline" onclick="closeMenuModal()">Cancel</button>
+      <button type="submit" class="btn btn-primary" id="mi-submit-btn">Save Dish</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const REST_ID = {{ (restaurant.restaurant_id if restaurant else '')|tojson }};
+let restOpen = {{ ('true' if restaurant and restaurant.is_open else 'false') }};
+let menuCache = [];
+
+function switchKitchenTab(tab, btn) {
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+  document.getElementById("kitchen-orders-pane").style.display = tab === "orders" ? "block" : "none";
+  document.getElementById("kitchen-menu-pane").style.display = tab === "menu" ? "block" : "none";
+}
+
+async function toggleRestaurantOpen() {
+  if (!REST_ID) return;
+  try {
+    const res = await ByteBite.api(`/api/restaurants/${REST_ID}`, {
+      method: "PATCH",
+      body: { is_open: !restOpen },
+    });
+    restOpen = res.restaurant.is_open;
+    const btn = document.getElementById("btn-toggle-open");
+    btn.className = `btn btn-sm ${restOpen ? "btn-herb" : "btn-danger"}`;
+    btn.textContent = restOpen ? "Kitchen OPEN (Click to Pause)" : "Kitchen PAUSED (Click to Open)";
+    ByteBite.toast(`${res.restaurant.name} is now ${restOpen ? "OPEN" : "PAUSED"}.`, "success");
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+async function loadKitchenOrders() {
+  if (!REST_ID) return;
+  try {
+    const res = await ByteBite.api(`/api/orders?restaurant_id=${encodeURIComponent(REST_ID)}`);
+    const orders = res.orders || [];
+    document.getElementById("kpi-placed").textContent = orders.filter((o) => o.status === "PLACED").length;
+    document.getElementById("kpi-prep").textContent = orders.filter((o) => ["ACCEPTED", "PREPARING"].includes(o.status)).length;
+    document.getElementById("kpi-ready").textContent = orders.filter((o) => o.status === "READY_FOR_PICKUP").length;
+
+    const listEl = document.getElementById("kitchen-orders-list");
+    if (!orders.length) {
+      listEl.innerHTML = `<div class="panel empty-state"><h3>No orders for this kitchen yet</h3><p>Place a customer order to watch it arrive live here.</p></div>`;
+      return;
+    }
+
+    listEl.innerHTML = orders
+      .map((o) => {
+        let actions = `<a href="/track/${o.order_id}" class="btn btn-outline btn-sm">Timeline</a>`;
+        if (o.status === "PLACED") {
+          actions = `
+            <button class="btn btn-herb btn-sm" onclick="updateStatus('${o.order_id}', 'ACCEPTED')">Accept Order</button>
+            <button class="btn btn-danger btn-sm" onclick="updateStatus('${o.order_id}', 'CANCELLED')">Reject</button>` + actions;
+        } else if (o.status === "ACCEPTED") {
+          actions = `<button class="btn btn-primary btn-sm" onclick="updateStatus('${o.order_id}', 'PREPARING')">Start Preparing</button>` + actions;
+        } else if (o.status === "PREPARING") {
+          actions = `<button class="btn btn-dark btn-sm" onclick="updateStatus('${o.order_id}', 'READY_FOR_PICKUP')">Mark Ready for Pickup</button>` + actions;
+        }
+        return `
+          <div class="order-ticket">
+            <div class="order-ticket-head">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong class="font-mono">#${ByteBite.escapeHtml(o.order_id)}</strong>
+                  ${ByteBite.statusBadge(o.status)}
+                </div>
+                <div style="font-size:0.84rem;color:var(--ink-secondary);margin-top:4px;">
+                  Customer: <strong>${ByteBite.escapeHtml(o.customer_name)}</strong> · ${ByteBite.formatDateTime(o.created_at)}
+                </div>
+              </div>
+              <strong style="font-size:1.1rem;">${ByteBite.money(o.total)}</strong>
+            </div>
+            <ul class="order-ticket-items">
+              ${o.items.map((i) => `<li><span><strong>${i.qty}×</strong> ${ByteBite.escapeHtml(i.name)} ${i.notes ? `<em style="color:var(--brand);">(${ByteBite.escapeHtml(i.notes)})</em>` : ""}</span><span>${ByteBite.money(i.qty * i.price)}</span></li>`).join("")}
+            </ul>
+            <div class="order-ticket-actions">${actions}</div>
+          </div>`;
+      })
+      .join("");
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+async function updateStatus(orderId, status) {
+  try {
+    await ByteBite.api(`/api/orders/${orderId}/status`, {
+      method: "PATCH",
+      body: { status },
+    });
+    ByteBite.toast(`Order #${orderId} → ${status.replaceAll("_", " ")}`, "success");
+    loadKitchenOrders();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+async function loadKitchenMenu() {
+  if (!REST_ID) return;
+  try {
+    const res = await ByteBite.api(`/api/restaurants/${REST_ID}/menu`);
+    menuCache = res.items || [];
+    document.getElementById("kpi-menu").textContent = menuCache.length;
+    document.getElementById("kitchen-menu-tbody").innerHTML = menuCache
+      .map(
+        (i) => `
+        <tr>
+          <td>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="diet-mark ${i.is_veg ? "" : "non-veg"}"></span>
+              <strong>${ByteBite.escapeHtml(i.name)}</strong>
+              ${i.is_bestseller ? `<span class="badge badge-brand">Best</span>` : ""}
+            </div>
+            <div style="font-size:0.78rem;color:var(--ink-muted);max-width:340px;">${ByteBite.escapeHtml(i.description || "")}</div>
+          </td>
+          <td>${ByteBite.escapeHtml(i.category)}</td>
+          <td><strong>${ByteBite.money(i.price)}</strong></td>
+          <td>${i.prep_time_mins}m</td>
+          <td>
+            <button type="button" class="badge ${i.is_available ? "badge-herb" : "badge-crimson"}" style="border:none;cursor:pointer;" onclick="toggleItemAvail('${i.item_id}', ${!i.is_available})">
+              ${i.is_available ? "In Stock" : "Sold Out"}
+            </button>
+          </td>
+          <td>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="editMenuItem('${i.item_id}')">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteMenuItem('${i.item_id}', '${ByteBite.escapeHtml(i.name)}')">Delete</button>
+            </div>
+          </td>
+        </tr>`
+      )
+      .join("");
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+async function toggleItemAvail(itemId, nextAvail) {
+  try {
+    await ByteBite.api(`/api/restaurants/${REST_ID}/menu/${itemId}`, {
+      method: "PATCH",
+      body: { is_available: nextAvail },
+    });
+    ByteBite.toast(nextAvail ? "Dish marked In Stock." : "Dish marked Sold Out.", "success");
+    loadKitchenMenu();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+function openMenuModal(item = null) {
+  document.getElementById("menu-modal-title").textContent = item ? "Edit Menu Dish" : "Add Menu Dish";
+  document.getElementById("mi-id").value = item ? item.item_id : "";
+  document.getElementById("mi-name").value = item ? item.name : "";
+  document.getElementById("mi-category").value = item ? item.category : "Signature Mains";
+  document.getElementById("mi-price").value = item ? item.price : "";
+  document.getElementById("mi-desc").value = item ? item.description : "";
+  document.getElementById("mi-prep").value = item ? item.prep_time_mins : 15;
+  document.getElementById("mi-cal").value = item ? item.calories : 450;
+  document.getElementById("mi-veg").checked = item ? !!item.is_veg : true;
+  document.getElementById("mi-best").checked = item ? !!item.is_bestseller : false;
+  document.getElementById("mi-avail").checked = item ? !!item.is_available : true;
+  document.getElementById("menu-modal-backdrop").classList.add("open");
+  document.getElementById("menu-modal").classList.add("open");
+}
+
+function closeMenuModal() {
+  document.getElementById("menu-modal-backdrop").classList.remove("open");
+  document.getElementById("menu-modal").classList.remove("open");
+}
+
+function editMenuItem(itemId) {
+  const item = menuCache.find((x) => x.item_id === itemId);
+  if (item) openMenuModal(item);
+}
+
+async function deleteMenuItem(itemId, name) {
+  if (!window.confirm(`Delete '${name}' permanently from the menu?`)) return;
+  try {
+    await ByteBite.api(`/api/restaurants/${REST_ID}/menu/${itemId}`, { method: "DELETE" });
+    ByteBite.toast("Dish deleted.", "success");
+    loadKitchenMenu();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+document.getElementById("menu-item-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = document.getElementById("mi-id").value;
+  const payload = {
+    name: document.getElementById("mi-name").value.trim(),
+    category: document.getElementById("mi-category").value.trim(),
+    price: Number(document.getElementById("mi-price").value),
+    description: document.getElementById("mi-desc").value.trim(),
+    prep_time_mins: Number(document.getElementById("mi-prep").value),
+    calories: Number(document.getElementById("mi-cal").value),
+    is_veg: document.getElementById("mi-veg").checked,
+    is_bestseller: document.getElementById("mi-best").checked,
+    is_available: document.getElementById("mi-avail").checked,
+  };
+  try {
+    if (id) {
+      await ByteBite.api(`/api/restaurants/${REST_ID}/menu/${id}`, { method: "PUT", body: payload });
+      ByteBite.toast("Menu item updated!", "success");
+    } else {
+      await ByteBite.api(`/api/restaurants/${REST_ID}/menu`, { method: "POST", body: payload });
+      ByteBite.toast("New dish added to menu!", "success");
+    }
+    closeMenuModal();
+    loadKitchenMenu();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+});
+
+loadKitchenOrders();
+loadKitchenMenu();
+setInterval(loadKitchenOrders, 7000);
+</script>
+{% endblock %}

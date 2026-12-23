@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Restaurants — Byte&amp;Bite{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <h1>Explore Kitchens</h1>
+    <p>{{ restaurants|length }} curated partner restaurant{% if restaurants|length != 1 %}s{% endif %} synchronized with live menus and delivery estimates.</p>
+  </div>
+</section>
+
+<div class="container">
+  <form method="get" action="/restaurants" class="filter-bar" id="rest-filter-form">
+    <input type="text" name="q" value="{{ active_q }}" class="input" placeholder="Search by name or dish style..." style="max-width:280px;" />
+
+    <select name="cuisine" class="select" style="max-width:220px;" onchange="this.form.submit()">
+      <option value="">All Cuisines</option>
+      {% for c in cuisines %}
+        <option value="{{ c }}" {% if active_cuisine == c %}selected{% endif %}>{{ c }}</option>
+      {% endfor %}
+    </select>
+
+    <select name="sort" class="select" style="max-width:190px;" onchange="this.form.submit()">
+      <option value="rating" {% if active_sort == 'rating' %}selected{% endif %}>Highest Rated</option>
+      <option value="time" {% if active_sort == 'time' %}selected{% endif %}>Fastest Delivery</option>
+      <option value="fee" {% if active_sort == 'fee' %}selected{% endif %}>Lowest Delivery Fee</option>
+    </select>
+
+    <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.88rem;font-weight:600;cursor:pointer;padding:8px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-pill);background:var(--bg-surface);">
+      <input type="checkbox" name="veg" value="1" {% if active_veg %}checked{% endif %} onchange="this.form.submit()" />
+      Veg Friendly
+    </label>
+
+    <button type="submit" class="btn btn-dark btn-sm">Apply</button>
+    {% if active_q or active_cuisine or active_veg or active_sort != 'rating' %}
+      <a href="/restaurants" class="btn btn-ghost btn-sm">Reset</a>
+    {% endif %}
+  </form>
+
+  {% if restaurants %}
+    <div class="rest-grid" style="padding-bottom:64px;">
+      {% for rest in restaurants %}
+        <a href="/restaurant/{{ rest.restaurant_id }}" class="rest-card" id="rest-card-{{ rest.restaurant_id }}">
+          <div class="rest-card-media">
+            <img src="{{ rest.image_url }}" alt="{{ rest.name }}" loading="lazy" />
+            <div class="rest-card-overlay">
+              <span class="rest-time-tag">{{ rest.delivery_time_mins }} mins</span>
+              {% if rest.is_open %}
+                <span class="badge badge-herb">Open Now</span>
+              {% else %}
+                <span class="badge badge-crimson">Currently Paused</span>
+              {% endif %}
+            </div>
+          </div>
+          <div class="rest-card-body">
+            <div class="rest-card-top">
+              <h2 class="rest-card-title">{{ rest.name }}</h2>
+              <span class="rating-pill">★ {{ rest.rating }}</span>
+            </div>
+            <div class="rest-card-cuisine">{{ rest.cuisine }}</div>
+            <p class="rest-card-tagline">{{ rest.tagline }}</p>
+            <div class="rest-card-meta">
+              <span>Fee ₹{{ rest.delivery_fee|int }}</span>
+              <span>Min ₹{{ rest.min_order|int }}</span>
+              <span>{{ rest.review_count }} reviews</span>
+            </div>
+          </div>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-state" style="padding:72px 24px;">
+      <h3>No matching kitchens</h3>
+      <p>Try clearing your search or choosing another cuisine filter.</p>
+      <a href="/restaurants" class="btn btn-primary btn-sm" style="margin-top:14px;">Show All Restaurants</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

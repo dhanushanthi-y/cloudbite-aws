@@ -1,0 +1,216 @@
+{% extends "base.html" %}
+{% block title %}Sign In — Byte&amp;Bite{% endblock %}
+
+{% block content %}
+<div class="container auth-shell">
+  <div class="panel">
+    <div class="tabs" style="margin-bottom:20px;">
+      <button type="button" class="tab-btn active" id="tab-login-btn" onclick="switchAuthTab('login')">Sign In</button>
+      <button type="button" class="tab-btn" id="tab-register-btn" onclick="switchAuthTab('register')">Create Account</button>
+    </div>
+
+    {% if required_roles %}
+      <div class="alert alert-info">
+        This portal requires role access: <strong>{{ required_roles|replace(',', ' or ')|title }}</strong>. Sign in with an authorized account below.
+      </div>
+    {% endif %}
+
+    <div id="auth-error" class="alert alert-warn" style="display:none;"></div>
+
+    <!-- Login Form -->
+    <form id="login-form" class="stack-md">
+      <div class="field">
+        <label for="login-email">Email Address</label>
+        <input id="login-email" type="email" class="input" required placeholder="you@example.com" />
+      </div>
+      <div class="field">
+        <label for="login-password">Password</label>
+        <input id="login-password" type="password" class="input" required placeholder="Enter password" />
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign In</button>
+    </form>
+
+    <!-- Register Form -->
+    <form id="register-form" class="stack-md" style="display:none;">
+      <div class="form-row">
+        <div class="field">
+          <label for="reg-name">Full Name</label>
+          <input id="reg-name" type="text" class="input" required placeholder="Priya Menon" />
+        </div>
+        <div class="field">
+          <label for="reg-phone">Phone Number</label>
+          <input id="reg-phone" type="tel" class="input" placeholder="+91 98000 00000" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="reg-email">Email Address</label>
+        <input id="reg-email" type="email" class="input" required placeholder="priya@example.com" />
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="reg-password">Password</label>
+          <input id="reg-password" type="password" class="input" required minlength="6" placeholder="Min. 6 characters" />
+        </div>
+        <div class="field">
+          <label for="reg-role">Account Role</label>
+          <select id="reg-role" class="select" onchange="toggleRoleFields()">
+            <option value="customer">Customer (Order Food)</option>
+            <option value="kitchen">Restaurant Kitchen Owner</option>
+            <option value="rider">Delivery Rider Partner</option>
+          </select>
+        </div>
+      </div>
+      <div class="field" id="reg-rest-wrap" style="display:none;">
+        <label for="reg-restaurant">Assigned Restaurant</label>
+        <select id="reg-restaurant" class="select">
+          {% for r in restaurants %}
+            <option value="{{ r.restaurant_id }}">{{ r.name }} ({{ r.cuisine }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field" id="reg-vehicle-wrap" style="display:none;">
+        <label for="reg-vehicle">Delivery Vehicle</label>
+        <input id="reg-vehicle" type="text" class="input" value="Electric Scooter (EV)" />
+      </div>
+      <div class="field">
+        <label for="reg-address">Delivery / Base Address</label>
+        <input id="reg-address" type="text" class="input" placeholder="12th Main, Indiranagar, Bengaluru" />
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" id="register-submit-btn">Create Byte&amp;Bite Account</button>
+    </form>
+  </div>
+
+  <div class="stack-md">
+    <div>
+      <div class="section-kicker">Role-Based Access Control</div>
+      <h1 class="font-display" style="font-size:2rem;margin-bottom:8px;">One platform, four coordinated roles</h1>
+      <p style="color:var(--ink-secondary);margin:0;">
+        Click any seeded demo account below to pre-fill credentials and explore the full workflow from order placement through kitchen preparation, rider dispatch, and platform ops.
+      </p>
+    </div>
+
+    <div class="demo-cred-card" onclick="fillDemo('ananya@bytebite.demo', 'Customer@123')">
+      <div>
+        <span class="badge badge-brand" style="margin-bottom:4px;">Customer</span>
+        <strong style="display:block;">Ananya Sharma</strong>
+        <small class="font-mono" style="color:var(--ink-muted);">ananya@bytebite.demo · Customer@123</small>
+      </div>
+      <span class="btn btn-outline btn-sm">Use</span>
+    </div>
+
+    <div class="demo-cred-card" onclick="fillDemo('chef@fornorosso.demo', 'Kitchen@123')">
+      <div>
+        <span class="badge badge-saffron" style="margin-bottom:4px;">Kitchen Owner</span>
+        <strong style="display:block;">Chef Matteo Rossi (Forno Rosso)</strong>
+        <small class="font-mono" style="color:var(--ink-muted);">chef@fornorosso.demo · Kitchen@123</small>
+      </div>
+      <span class="btn btn-outline btn-sm">Use</span>
+    </div>
+
+    <div class="demo-cred-card" onclick="fillDemo('arjun@riders.demo', 'Rider@123')">
+      <div>
+        <span class="badge badge-herb" style="margin-bottom:4px;">Delivery Rider</span>
+        <strong style="display:block;">Arjun Verma (EV Scooter)</strong>
+        <small class="font-mono" style="color:var(--ink-muted);">arjun@riders.demo · Rider@123</small>
+      </div>
+      <span class="btn btn-outline btn-sm">Use</span>
+    </div>
+
+    <div class="demo-cred-card" onclick="fillDemo('ops@bytebite.demo', 'Admin@123')">
+      <div>
+        <span class="badge badge-dark" style="margin-bottom:4px;">Ops Admin</span>
+        <strong style="display:block;">Rohan Kulkarni (AWS &amp; Platform Ops)</strong>
+        <small class="font-mono" style="color:var(--ink-muted);">ops@bytebite.demo · Admin@123</small>
+      </div>
+      <span class="btn btn-outline btn-sm">Use</span>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const nextUrl = {{ next_url|tojson }};
+
+function switchAuthTab(tab) {
+  const isLogin = tab === "login";
+  document.getElementById("login-form").style.display = isLogin ? "block" : "none";
+  document.getElementById("register-form").style.display = isLogin ? "none" : "block";
+  document.getElementById("tab-login-btn").classList.toggle("active", isLogin);
+  document.getElementById("tab-register-btn").classList.toggle("active", !isLogin);
+  document.getElementById("auth-error").style.display = "none";
+}
+
+function toggleRoleFields() {
+  const role = document.getElementById("reg-role").value;
+  document.getElementById("reg-rest-wrap").style.display = role === "kitchen" ? "flex" : "none";
+  document.getElementById("reg-vehicle-wrap").style.display = role === "rider" ? "flex" : "none";
+}
+
+function fillDemo(email, password) {
+  switchAuthTab("login");
+  document.getElementById("login-email").value = email;
+  document.getElementById("login-password").value = password;
+  document.getElementById("login-submit-btn").focus();
+}
+
+function showError(msg) {
+  const el = document.getElementById("auth-error");
+  el.textContent = msg;
+  el.style.display = "block";
+}
+
+document.getElementById("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("login-submit-btn");
+  btn.disabled = true;
+  btn.textContent = "Signing in…";
+  document.getElementById("auth-error").style.display = "none";
+  try {
+    const res = await ByteBite.api("/api/auth/login", {
+      method: "POST",
+      body: {
+        email: document.getElementById("login-email").value.trim(),
+        password: document.getElementById("login-password").value,
+      },
+    });
+    ByteBite.toast(res.message || "Signed in!", "success");
+    const dest = nextUrl && nextUrl !== "/" && !nextUrl.startsWith("/auth") ? nextUrl : (res.redirect || "/");
+    setTimeout(() => (window.location.href = dest), 280);
+  } catch (err) {
+    showError(err.message);
+    btn.disabled = false;
+    btn.textContent = "Sign In";
+  }
+});
+
+document.getElementById("register-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("register-submit-btn");
+  btn.disabled = true;
+  btn.textContent = "Creating account…";
+  document.getElementById("auth-error").style.display = "none";
+  try {
+    const res = await ByteBite.api("/api/auth/register", {
+      method: "POST",
+      body: {
+        name: document.getElementById("reg-name").value.trim(),
+        phone: document.getElementById("reg-phone").value.trim(),
+        email: document.getElementById("reg-email").value.trim(),
+        password: document.getElementById("reg-password").value,
+        role: document.getElementById("reg-role").value,
+        restaurant_id: document.getElementById("reg-restaurant").value,
+        vehicle_type: document.getElementById("reg-vehicle").value.trim(),
+        address: document.getElementById("reg-address").value.trim(),
+      },
+    });
+    ByteBite.toast("Account created!", "success");
+    setTimeout(() => (window.location.href = "/restaurants"), 300);
+  } catch (err) {
+    showError(err.message);
+    btn.disabled = false;
+    btn.textContent = "Create Byte&Bite Account";
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% block title %}Checkout — Byte&amp;Bite{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <h1>Checkout</h1>
+    <p>Confirm delivery details, apply a promo code, and dispatch your order directly to the kitchen.</p>
+  </div>
+</section>
+
+<div class="container" style="padding:36px 0 64px;">
+  <div id="checkout-empty" class="panel empty-state" style="display:none;">
+    <div style="font-size:2.4rem;">🛍️</div>
+    <h3>Your bag is empty</h3>
+    <p>Add dishes from any restaurant to continue to checkout.</p>
+    <a href="/restaurants" class="btn btn-primary" style="margin-top:12px;">Browse Restaurants</a>
+  </div>
+
+  <div class="two-col" id="checkout-grid">
+    <form id="checkout-form" class="panel stack-md">
+      <div class="panel-header" style="margin-bottom:4px;">
+        <h2 class="panel-title">Delivery Details</h2>
+        {% if current_user %}
+          <span class="badge badge-herb">Signed in as {{ current_user.name.split(' ')[0] }}</span>
+        {% endif %}
+      </div>
+
+      {% if not current_user %}
+        <div class="alert alert-info" style="margin-bottom:0;">
+          Please <a href="/auth?next=/checkout" style="text-decoration:underline;font-weight:700;">sign in or create an account</a> to place your order and receive live tracking notifications.
+        </div>
+      {% endif %}
+
+      <div class="field">
+        <label for="co-address">Delivery Address</label>
+        <textarea id="co-address" class="textarea" required placeholder="Apartment / Floor, Street, Landmark, City, PIN">{{ current_user.address if current_user else '' }}</textarea>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="co-phone">Contact Phone</label>
+          <input id="co-phone" type="tel" class="input" required value="{{ current_user.phone if current_user else '' }}" placeholder="+91 98201 44510" />
+        </div>
+        <div class="field">
+          <label for="co-payment">Payment Method (Simulated)</label>
+          <select id="co-payment" class="select">
+            <option value="UPI (Simulated)">UPI Instant Pay (Simulated)</option>
+            <option value="Card (Simulated)">Credit / Debit Card (Simulated)</option>
+            <option value="Net Banking (Simulated)">Net Banking (Simulated)</option>
+            <option value="Cash on Delivery">Cash on Delivery</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="co-instructions">Delivery Instructions (Optional)</label>
+        <input id="co-instructions" type="text" class="input" placeholder="e.g., Leave at door, ring bell once, call on arrival" />
+      </div>
+
+      <div class="field">
+        <label>Add a Tip for Your EV Rider</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="chip-btn tip-btn" data-tip="0">No Tip</button>
+          <button type="button" class="chip-btn tip-btn" data-tip="20">₹20</button>
+          <button type="button" class="chip-btn tip-btn" data-tip="30">₹30</button>
+          <button type="button" class="chip-btn tip-btn" data-tip="50">₹50</button>
+        </div>
+      </div>
+
+      <div id="checkout-error" class="alert alert-warn" style="display:none;margin-bottom:0;"></div>
+
+      <button type="submit" class="btn btn-primary btn-lg btn-block" id="place-order-btn" {% if not current_user %}disabled{% endif %}>
+        Place Order
+      </button>
+      <p style="font-size:0.78rem;color:var(--ink-muted);text-align:center;margin:0;">
+        No real payment is charged. Orders persist in {% if runtime_mode == 'aws' %}Amazon DynamoDB{% else %}local demo storage{% endif %} and emit {% if runtime_mode == 'aws' %}AWS SNS{% else %}simulated SNS{% endif %} alerts.
+      </p>
+    </form>
+
+    <aside class="panel stack-md" id="checkout-summary-panel">
+      <div class="panel-header" style="margin-bottom:0;">
+        <h2 class="panel-title">Order Summary</h2>
+        <span class="badge badge-brand" id="co-rest-name"></span>
+      </div>
+      <div id="co-items-list"></div>
+
+      <div style="border-top:1px solid var(--border-hairline);padding-top:14px;">
+        <label for="promo-input" style="font-size:0.82rem;font-weight:600;color:var(--ink-secondary);display:block;margin-bottom:6px;">Promo Code</label>
+        <div style="display:flex;gap:8px;">
+          <input id="promo-input" type="text" class="input" placeholder="FIRSTBITE / CLOUDFAST / FEAST100" style="text-transform:uppercase;" />
+          <button type="button" class="btn btn-dark btn-sm" onclick="applyPromo()">Apply</button>
+        </div>
+        <div id="promo-hints" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+          {% for p in promo_codes %}
+            <button type="button" class="badge badge-neutral" style="border:none;cursor:pointer;" onclick="quickPromo('{{ p.code }}')" title="{{ p.description }}">{{ p.code }}</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div id="co-totals"></div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const isLoggedIn = {{ 'true' if current_user else 'false' }};
+let selectedTip = 0;
+
+function renderCheckout(cart) {
+  const emptyEl = document.getElementById("checkout-empty");
+  const gridEl = document.getElementById("checkout-grid");
+  if (!cart || !cart.items || cart.items.length === 0) {
+    emptyEl.style.display = "block";
+    gridEl.style.display = "none";
+    return;
+  }
+  emptyEl.style.display = "none";
+  gridEl.style.display = "grid";
+
+  selectedTip = Number(cart.tip || 0);
+  document.querySelectorAll(".tip-btn").forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.tip) === selectedTip);
+  });
+
+  document.getElementById("co-rest-name").textContent = cart.restaurant_name || "";
+  document.getElementById("promo-input").value = cart.promo_code || "";
+
+  document.getElementById("co-items-list").innerHTML = cart.items
+    .map(
+      (i) => `
+      <div class="cart-item-row">
+        <div style="flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="diet-mark ${i.is_veg ? "" : "non-veg"}"></span>
+            <strong style="font-size:0.9rem;">${ByteBite.escapeHtml(i.name)}</strong>
+          </div>
+          <small style="color:var(--ink-muted);">${ByteBite.money(i.price)} each</small>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="qty-control">
+            <button type="button" onclick="ByteBite.updateCartQty('${i.item_id}', ${i.qty - 1})">−</button>
+            <span>${i.qty}</span>
+            <button type="button" onclick="ByteBite.updateCartQty('${i.item_id}', ${i.qty + 1})">+</button>
+          </div>
+          <strong style="min-width:62px;text-align:right;font-size:0.9rem;">${ByteBite.money(i.price * i.qty)}</strong>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  document.getElementById("co-totals").innerHTML = `
+    <div class="cart-summary-row"><span>Subtotal</span><span>${ByteBite.money(cart.subtotal)}</span></div>
+    <div class="cart-summary-row"><span>Delivery fee</span><span>${ByteBite.money(cart.delivery_fee)}</span></div>
+    ${
+      cart.discount > 0
+        ? `<div class="cart-summary-row" style="color:var(--herb);"><span>Promo (${ByteBite.escapeHtml(cart.promo_code)})</span><span>−${ByteBite.money(cart.discount)}</span></div>`
+        : ""
+    }
+    <div class="cart-summary-row"><span>Taxes (GST 5%)</span><span>${ByteBite.money(cart.tax)}</span></div>
+    <div class="cart-summary-row"><span>Rider Tip</span><span>${ByteBite.money(cart.tip)}</span></div>
+    <div class="cart-summary-row total"><span>To Pay</span><span>${ByteBite.money(cart.total)}</span></div>
+  `;
+
+  const placeBtn = document.getElementById("place-order-btn");
+  if (placeBtn && isLoggedIn) {
+    placeBtn.textContent = `Place Order · ${ByteBite.money(cart.total)}`;
+  }
+}
+
+async function applyPromo() {
+  const code = document.getElementById("promo-input").value.trim().toUpperCase();
+  try {
+    const res = await ByteBite.api("/api/cart/promo", {
+      method: "POST",
+      body: { code },
+    });
+    renderCheckout(res.cart);
+    ByteBite.toast(code ? `Promo ${code} applied!` : "Promo removed.", "success");
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+function quickPromo(code) {
+  document.getElementById("promo-input").value = code;
+  applyPromo();
+}
+
+document.querySelectorAll(".tip-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const tip = Number(btn.dataset.tip);
+    try {
+      const res = await ByteBite.api("/api/cart/promo", {
+        method: "POST",
+        body: { tip },
+      });
+      renderCheckout(res.cart);
+    } catch (err) {
+      ByteBite.toast(err.message, "error");
+    }
+  });
+});
+
+document.getElementById("checkout-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!isLoggedIn) {
+    window.location.href = "/auth?next=/checkout";
+    return;
+  }
+  const btn = document.getElementById("place-order-btn");
+  const errEl = document.getElementById("checkout-error");
+  errEl.style.display = "none";
+  btn.disabled = true;
+  btn.textContent = "Dispatching order…";
+
+  try {
+    const res = await ByteBite.api("/api/orders", {
+      method: "POST",
+      body: {
+        delivery_address: document.getElementById("co-address").value.trim(),
+        phone: document.getElementById("co-phone").value.trim(),
+        payment_method: document.getElementById("co-payment").value,
+        delivery_instructions: document.getElementById("co-instructions").value.trim(),
+        tip: selectedTip,
+      },
+    });
+    ByteBite.toast("Order placed! Redirecting to live tracker…", "success");
+    await ByteBite.refreshCart();
+    setTimeout(() => (window.location.href = `/track/${res.order.order_id}`), 400);
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.style.display = "block";
+    btn.disabled = false;
+    btn.textContent = "Place Order";
+  }
+});
+
+document.addEventListener("bytebite:cart-updated", (e) => renderCheckout(e.detail));
+</script>
+{% endblock %}

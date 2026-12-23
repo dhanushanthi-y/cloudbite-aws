@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}Ops &amp; AWS Console — Byte&amp;Bite{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
+    <div>
+      <div class="section-kicker">Platform Operations</div>
+      <h1>Ops &amp; AWS Cloud Console</h1>
+      <p>Real-time visibility into orders, kitchens, users, SNS events, DynamoDB schemas, and IAM policy configuration.</p>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="sendTestSNS()">Send Test SNS Alert</button>
+  </div>
+</section>
+
+<div class="container" style="padding:30px 0 64px;">
+  <div id="admin-mode-banner" class="alert alert-info" style="margin-bottom:22px;"></div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card"><div class="kpi-label">Gross Revenue</div><div class="kpi-value" id="a-rev">₹0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Total Orders</div><div class="kpi-value" id="a-orders">0</div><div class="kpi-sub" id="a-active-sub">0 active</div></div>
+    <div class="kpi-card"><div class="kpi-label">Kitchens</div><div class="kpi-value" id="a-rests">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Users &amp; Riders</div><div class="kpi-value" id="a-users">0</div><div class="kpi-sub" id="a-riders-sub">0 riders online</div></div>
+  </div>
+
+  <div class="tabs">
+    <button type="button" class="tab-btn active" onclick="switchAdminTab('orders', this)">All Orders</button>
+    <button type="button" class="tab-btn" onclick="switchAdminTab('sns', this)">SNS Event Audit</button>
+    <button type="button" class="tab-btn" onclick="switchAdminTab('users', this)">Users &amp; Roles</button>
+    <button type="button" class="tab-btn" onclick="switchAdminTab('aws', this)">DynamoDB &amp; IAM Policy</button>
+  </div>
+
+  <div id="adm-orders" class="panel">
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Order ID</th><th>Customer</th><th>Restaurant</th><th>Rider</th><th>Total</th><th>Status</th><th>Action</th></tr>
+        </thead>
+        <tbody id="adm-orders-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="adm-sns" class="panel" style="display:none;">
+    <div id="adm-sns-list"></div>
+  </div>
+
+  <div id="adm-users" class="panel" style="display:none;">
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Name</th><th>Email</th><th>Role</th><th>Assigned / Vehicle</th><th>Status</th></tr>
+        </thead>
+        <tbody id="adm-users-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="adm-aws" style="display:none;" class="stack-md">
+    <div class="panel">
+      <h2 class="panel-title" style="margin-bottom:14px;">Amazon DynamoDB Table Architecture</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Table Name</th><th>Partition Key</th><th>Sort Key</th><th>GSI</th><th>Purpose</th></tr>
+          </thead>
+          <tbody id="adm-schema-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Least-Privilege IAM Policy (iam-policy.json)</h2>
+        <span class="badge badge-herb">EC2 Instance Profile</span>
+      </div>
+      <pre class="code-box" id="adm-iam-json">Loading policy…</pre>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function switchAdminTab(tab, btn) {
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+  ["orders", "sns", "users", "aws"].forEach((id) => {
+    document.getElementById(`adm-${id}`).style.display = id === tab ? "block" : "none";
+  });
+}
+
+async function loadAdmin() {
+  try {
+    const data = await ByteBite.api("/api/admin/overview");
+    document.getElementById("admin-mode-banner").innerHTML = `
+      <strong>Runtime Mode: ${data.mode.toUpperCase()}</strong> · Region: <span class="font-mono">${ByteBite.escapeHtml(data.aws_region)}</span> — ${ByteBite.escapeHtml(data.reason)}
+      <div style="font-size:0.78rem;margin-top:4px;">SNS Topic: <span class="font-mono">${ByteBite.escapeHtml(data.sns_topic_arn)}</span></div>`;
+
+    document.getElementById("a-rev").textContent = ByteBite.money(data.metrics.gross_revenue);
+    document.getElementById("a-orders").textContent = data.metrics.total_orders;
+    document.getElementById("a-active-sub").textContent = `${data.metrics.active_orders} active · ${data.metrics.delivered_orders} delivered`;
+    document.getElementById("a-rests").textContent = data.metrics.restaurants;
+    document.getElementById("a-users").textContent = data.metrics.users;
+    document.getElementById("a-riders-sub").textContent = `${data.metrics.riders_online} riders online`;
+
+    document.getElementById("adm-orders-body").innerHTML = (data.orders || [])
+      .map(
+        (o) => `
+        <tr>
+          <td class="font-mono">#${ByteBite.escapeHtml(o.order_id)}</td>
+          <td>${ByteBite.escapeHtml(o.customer_name)}</td>
+          <td>${ByteBite.escapeHtml(o.restaurant_name)}</td>
+          <td>${ByteBite.escapeHtml(o.rider_name || "Unassigned")}</td>
+          <td><strong>${ByteBite.money(o.total)}</strong></td>
+          <td>${ByteBite.statusBadge(o.status)}</td>
+          <td><a href="/track/${o.order_id}" class="btn btn-outline btn-sm">Inspect</a></td>
+        </tr>`
+      )
+      .join("");
+
+    document.getElementById("adm-sns-list").innerHTML = (data.notifications || [])
+      .map(
+        (n) => `
+        <div class="notif-card">
+          <div class="notif-card-top">
+            <span class="badge ${n.channel === "SNS" ? "badge-herb" : "badge-saffron"}">${ByteBite.escapeHtml(n.channel)}</span>
+            <span class="badge badge-neutral">${ByteBite.escapeHtml(n.event_type)}</span>
+            <span class="badge badge-dark">${ByteBite.escapeHtml(n.recipient_role)}</span>
+          </div>
+          <strong>${ByteBite.escapeHtml(n.subject)}</strong>
+          <p>${ByteBite.escapeHtml(n.message)}</p>
+          <small>MsgId: ${ByteBite.escapeHtml(n.sns_message_id)} · Status: ${ByteBite.escapeHtml(n.delivery_status)} · ${ByteBite.formatDateTime(n.created_at)}</small>
+        </div>`
+      )
+      .join("");
+
+    document.getElementById("adm-users-body").innerHTML = (data.users || [])
+      .map(
+        (u) => `
+        <tr>
+          <td><strong>${ByteBite.escapeHtml(u.name)}</strong></td>
+          <td class="font-mono">${ByteBite.escapeHtml(u.email)}</td>
+          <td><span class="badge badge-brand">${ByteBite.escapeHtml(u.role)}</span></td>
+          <td>${ByteBite.escapeHtml(u.restaurant_id || u.vehicle_type || "—")}</td>
+          <td>${u.is_available !== false ? `<span class="badge badge-herb">Active</span>` : `<span class="badge badge-neutral">Offline</span>`}</td>
+        </tr>`
+      )
+      .join("");
+
+    document.getElementById("adm-schema-body").innerHTML = (data.schema || [])
+      .map(
+        (s) => `
+        <tr>
+          <td class="font-mono"><strong>${ByteBite.escapeHtml(s.table_name)}</strong></td>
+          <td class="font-mono">${ByteBite.escapeHtml(s.partition_key)}</td>
+          <td class="font-mono">${ByteBite.escapeHtml(s.sort_key)}</td>
+          <td class="font-mono">${ByteBite.escapeHtml(s.gsi)}</td>
+          <td>${ByteBite.escapeHtml(s.purpose)}</td>
+        </tr>`
+      )
+      .join("");
+
+    const policy = await ByteBite.api("/api/admin/iam-policy");
+    document.getElementById("adm-iam-json").textContent = JSON.stringify(policy, null, 2);
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+async function sendTestSNS() {
+  try {
+    await ByteBite.api("/api/notifications/test", { method: "POST", body: {} });
+    ByteBite.toast("Test SNS notification dispatched!", "success");
+    loadAdmin();
+  } catch (err) {
+    ByteBite.toast(err.message, "error");
+  }
+}
+
+loadAdmin();
+</script>
+{% endblock %}

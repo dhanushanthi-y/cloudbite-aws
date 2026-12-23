@@ -1,0 +1,39 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ByteBiteDynamoDBLeastPrivilege",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:DescribeTable"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:ap-south-1:ACCOUNT_ID:table/ByteBiteUsers",
+        "arn:aws:dynamodb:ap-south-1:ACCOUNT_ID:table/ByteBiteUsers/index/email-index",
+        "arn:aws:dynamodb:ap-south-1:ACCOUNT_ID:table/ByteBiteRestaurants",
+        "arn:aws:dynamodb:ap-south-1:ACCOUNT_ID:table/ByteBiteMenuItems",
+        "arn:aws:dynamodb:ap-south-1:ACCOUNT_ID:table/ByteBiteOrders",
+        "arn:aws:dynamodb:ap-south-1:ACCOUNT_ID:table/ByteBiteCarts",
+        "arn:aws:dynamodb:ap-south-1:ACCOUNT_ID:table/ByteBiteNotifications"
+      ]
+    },
+    {
+      "Sid": "ByteBiteSNSPublishLeastPrivilege",
+      "Effect": "Allow",
+      "Action": [
+        "sns:Publish",
+        "sns:GetTopicAttributes"
+      ],
+      "Resource": [
+        "arn:aws:sns:ap-south-1:ACCOUNT_ID:ByteBiteOrderEvents"
+      ]
+    }
+  ]
+}
